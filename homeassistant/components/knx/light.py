@@ -27,7 +27,12 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import color as color_util
 
 from .const import CONF_SYNC_STATE, DOMAIN, KNX_ADDRESS, KNX_MODULE_KEY, ColorTempModes
-from .entity import KnxUiEntity, KnxUiEntityPlatformController, KnxYamlEntity
+from .entity import (
+    KnxUiEntity,
+    KnxUiEntityPlatformController,
+    KnxYamlEntity,
+    get_yaml_unique_id,
+)
 from .knx_module import KNXModule
 from .schema import LightSchema
 from .storage.const import (
@@ -572,7 +577,7 @@ class KnxYamlLight(_KnxLight, KnxYamlEntity):
         self._device = _create_yaml_light(knx_module.xknx, config)
         super().__init__(
             knx_module=knx_module,
-            unique_id=self._device_unique_id(),
+            unique_id=self._device_unique_id(knx_module),
             name=config[CONF_NAME],
             entity_category=config.get(CONF_ENTITY_CATEGORY),
         )
@@ -580,14 +585,18 @@ class KnxYamlLight(_KnxLight, KnxYamlEntity):
         self._attr_max_color_temp_kelvin: int = config[LightSchema.CONF_MAX_KELVIN]
         self._attr_min_color_temp_kelvin: int = config[LightSchema.CONF_MIN_KELVIN]
 
-    def _device_unique_id(self) -> str:
+    def _device_unique_id(self, knx_module: KNXModule) -> str:
         """Return unique id for this device."""
         if self._device.switch.group_address is not None:
-            return f"{self._device.switch.group_address}"
-        return (
-            f"{self._device.red.brightness.group_address}_"
-            f"{self._device.green.brightness.group_address}_"
-            f"{self._device.blue.brightness.group_address}"
+            return get_yaml_unique_id(
+                knx_module, Platform.LIGHT, self._device.switch.group_address
+            )
+        return get_yaml_unique_id(
+            knx_module,
+            Platform.LIGHT,
+            self._device.red.brightness.group_address,
+            self._device.green.brightness.group_address,
+            self._device.blue.brightness.group_address,
         )
 
 

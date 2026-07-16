@@ -4,8 +4,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, override
 
 from xknx.devices import Device as XknxDevice
+from xknx.telegram.address import GroupAddress, GroupAddressType
 
-from homeassistant.const import CONF_ENTITY_CATEGORY, CONF_NAME, EntityCategory
+from homeassistant.const import (
+    CONF_ENTITY_CATEGORY,
+    CONF_NAME,
+    EntityCategory,
+    Platform,
+)
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import EntityPlatform
@@ -17,6 +24,53 @@ from .storage.const import CONF_DEVICE_INFO
 
 if TYPE_CHECKING:
     from .knx_module import KNXModule
+
+
+def _format_group_address(
+    group_address: GroupAddress, address_format: GroupAddressType
+) -> str:
+    """Format a group address without relying on the global address format."""
+    raw = group_address.raw
+    if address_format is GroupAddressType.LONG:
+        main = (raw >> 11) & GroupAddress.MAX_MAIN
+        middle = (raw >> 8) & GroupAddress.MAX_MIDDLE
+        sub = raw & GroupAddress.MAX_SUB_LONG
+        return f"{main}/{middle}/{sub}"
+    if address_format is GroupAddressType.SHORT:
+        main = (raw >> 11) & GroupAddress.MAX_MAIN
+        sub = raw & GroupAddress.MAX_SUB_SHORT
+        return f"{main}/{sub}"
+    return str(raw)
+
+
+def get_yaml_unique_id(
+    knx_module: KNXModule, platform: Platform, *parts: object
+) -> str:
+    """Return a stable YAML entity unique ID, preserving legacy formats."""
+
+    def _candidate(address_format: GroupAddressType) -> str:
+        return "_".join(
+            _format_group_address(part, address_format)
+            if isinstance(part, GroupAddress)
+            else str(part)
+            for part in parts
+        )
+
+    candidates = tuple(
+        dict.fromkeys(
+            _candidate(address_format)
+            for address_format in (
+                GroupAddressType.LONG,
+                GroupAddressType.SHORT,
+                GroupAddressType.FREE,
+            )
+        )
+    )
+    ent_reg = er.async_get(knx_module.hass)
+    for unique_id in candidates:
+        if ent_reg.async_get_entity_id(platform, DOMAIN, unique_id) is not None:
+            return unique_id
+    return candidates[0]
 
 
 @dataclass(slots=True, frozen=True)
